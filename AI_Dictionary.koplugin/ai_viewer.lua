@@ -225,6 +225,8 @@ local AIViewer = InputContainer:extend {
   find_centered_lines_count = 5, -- line with find results to be not far from the center
 
   onAskQuestion = nil,
+  onSaveNote = nil,
+  save_note_enabled = false,
   onPronunciation = nil,
   onDeepDive = nil,
   deep_dive_focus = nil,
@@ -366,6 +368,15 @@ function AIViewer:init()
         if not self:isTextLookupPending() then
           self:askAnotherQuestion()
         end
+      end,
+      hold_callback = self.default_hold_callback,
+    })
+  end
+  if self.onSaveNote and self.save_note_enabled then
+    table.insert(default_buttons, {
+      text = _("Save note"),
+      callback = function()
+        if not self:isTextLookupPending() then self.onSaveNote() end
       end,
       hold_callback = self.default_hold_callback,
     })
@@ -1189,6 +1200,10 @@ function AIViewer:update(new_text, new_header_text, options)
   if options.user_scroll_enabled ~= nil then
     user_scroll_enabled = options.user_scroll_enabled
   end
+  local save_note_enabled = self.save_note_enabled
+  if options.save_note_enabled ~= nil then
+    save_note_enabled = options.save_note_enabled
+  end
   local updated_viewer = AIViewer:new {
     title = self.title,
     text = new_text,
@@ -1197,6 +1212,8 @@ function AIViewer:update(new_text, new_header_text, options)
     height = self.height,
     buttons_table = self.buttons_table,
     onAskQuestion = self.onAskQuestion,
+    onSaveNote = self.onSaveNote,
+    save_note_enabled = save_note_enabled,
     onWikipedia = self.onWikipedia,
     wikipedia_title = self.wikipedia_title,
     onPronunciation = self.onPronunciation,

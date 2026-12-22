@@ -12,6 +12,7 @@ local LookupHistory = require("lookup_history")
 local PopupLookup = require("popup_lookup")
 local TTS = require("tts")
 local WikipediaImage = require("wikipedia_image")
+local SaveNote = require("save_note")
 local save_lookup_entry = require("lookups_log")
 local _ = require("plugin_i18n")
 
@@ -84,6 +85,12 @@ function RecursiveLookup:show(entry)
     onDeepDive = entry.succeeded and entry.deep_dive_callback or false,
     deep_dive_focus = entry.deep_dive_focus,
     onAskQuestion = self.ask_callback,
+    onSaveNote = function()
+      local viewer = entry.current_viewer
+      local body = viewer and viewer.text or entry.answer_text
+      SaveNote.save(self.plugin, self.context.selection_anchor, SaveNote.note_text(entry.header_text, body))
+    end,
+    save_note_enabled = entry.finished == true and entry.succeeded == true and self.context.selection_anchor ~= nil,
     text_selection_callback = entry.text_lookup_callback,
     text_lookup_enabled = entry.text_lookup_enabled == true,
     user_scroll_enabled = entry.finished == true,
@@ -112,6 +119,7 @@ function RecursiveLookup:new_entry(selection, selection_context, messages, path)
     finished = false,
     image_protocol = self.image_protocol,
     wikipedia_link = self.wikipedia_link,
+    selection_anchor = self.context.selection_anchor,
     no_image_placeholder_path = self.plugin.path .. "/Resources/no-image-placeholder.jpg",
     plugin_path = self.plugin.path,
     selection = selection,

@@ -1,5 +1,6 @@
 local AnswerFormatter = require("answer_formatter")
 local Device = require("device")
+local SaveNote = require("save_note")
 local clean_up_string = require("string_cleanup")
 
 local Context = {}
@@ -219,6 +220,7 @@ function Context.build_query_context(plugin, reader_highlight_instance, dialog_t
     viewer_position = Context.get_viewer_position(reader_highlight_instance, selection_bounds),
     selected_text = safe_highlighted_text,
     selection_context = safe_selection_in_context,
+    selection_anchor = SaveNote.copy_anchor(reader_highlight_instance.selected_text),
   }
 end
 

@@ -13,6 +13,7 @@ local REQUEST_TIMEOUT_SECONDS = require("constants").network.request_timeout_sec
 local TTS = require("tts")
 local queryAI = require("ai_query")
 local WikipediaImage = require("wikipedia_image")
+local SaveNote = require("save_note")
 local _ = require("plugin_i18n")
 local T = _.template
 
@@ -356,6 +357,7 @@ function QuerySession.stream_answer(chatgpt_viewer, message_history, is_dictiona
             user_scroll_enabled = false,
             on_deep_dive = false,
             text_lookup_enabled = false,
+            save_note_enabled = false,
           })
         end
       elseif token_count - last_rendered_token_count >= STREAM_UPDATE_TOKEN_INTERVAL then
@@ -364,6 +366,7 @@ function QuerySession.stream_answer(chatgpt_viewer, message_history, is_dictiona
           user_scroll_enabled = false,
           on_deep_dive = false,
           text_lookup_enabled = false,
+          save_note_enabled = false,
         })
       end
     end,
@@ -380,6 +383,7 @@ function QuerySession.stream_answer(chatgpt_viewer, message_history, is_dictiona
         on_deep_dive = session and session.deep_dive_callback or false,
         deep_dive_focus = session and session.deep_dive_focus or false,
         text_lookup_enabled = session and session.text_lookup_callback ~= nil or false,
+        save_note_enabled = session and session.selection_anchor ~= nil or false,
       })
       if on_success then
         on_success(visible)
@@ -399,6 +403,7 @@ function QuerySession.stream_answer(chatgpt_viewer, message_history, is_dictiona
         user_scroll_enabled = true,
         on_deep_dive = false,
         text_lookup_enabled = false,
+        save_note_enabled = false,
       })
       current_viewer.stream_cancel = nil
       if session then
@@ -485,7 +490,7 @@ function QuerySession.query(plugin, reader_highlight_instance, dialog_title, pre
     }
   end
 
-  local session = { cancelled = false }
+  local session = { cancelled = false, selection_anchor = context.selection_anchor }
   local wait_text = _.loading_message("simplify", context.display_selection)
   state.last_wait_text = wait_text
   local chatgpt_viewer = AIViewer:new {
@@ -493,6 +498,11 @@ function QuerySession.query(plugin, reader_highlight_instance, dialog_title, pre
     text = wait_text,
     benedict = plugin,
     lookup_session = session,
+    onSaveNote = function()
+      local viewer = session.current_viewer
+      SaveNote.save(plugin, session.selection_anchor, SaveNote.note_text(nil, viewer and viewer.text))
+    end,
+    save_note_enabled = false,
     user_scroll_enabled = false,
     bottom_sheet = true,
     bottom_sheet_position = context.viewer_position,
@@ -569,6 +579,7 @@ function QuerySession.regenerate(plugin, chatgpt_viewer)
     local updated_viewer = chatgpt_viewer:update(state.last_wait_text or _.loading_message("simplify", state.last_display_selection), nil, {
     user_scroll_enabled = false,
     text_lookup_enabled = false,
+    save_note_enabled = false,
   })
   WikipediaImage.free(old_images and old_images[1])
 
