@@ -373,19 +373,14 @@ function QuerySession.stream_answer(chatgpt_viewer, message_history, is_dictiona
       if not metadata_complete then
         visible = WikipediaImage.strip_metadata_fallback(accumulated)
       end
-      if visible ~= last_rendered_answer or debug_prompt then
-        update_viewer(visible, debug_prompt, {
-          user_scroll_enabled = true,
-          on_deep_dive = session and session.deep_dive_callback or false,
-          deep_dive_focus = session and session.deep_dive_focus or false,
-          text_lookup_enabled = session and session.text_lookup_callback ~= nil or false,
-        })
-      else
-        current_viewer.user_scroll_enabled = true
-        current_viewer.onDeepDive = session and session.deep_dive_callback or false
-        current_viewer.deep_dive_focus = session and session.deep_dive_focus or false
-        current_viewer.text_lookup_enabled = session and session.text_lookup_callback ~= nil or false
-      end
+      -- Rebuild even when the text is unchanged: streaming hid Ask and lookup,
+      -- and those buttons are created only when the viewer is built.
+      update_viewer(visible, debug_prompt, {
+        user_scroll_enabled = true,
+        on_deep_dive = session and session.deep_dive_callback or false,
+        deep_dive_focus = session and session.deep_dive_focus or false,
+        text_lookup_enabled = session and session.text_lookup_callback ~= nil or false,
+      })
       if on_success then
         on_success(visible)
       end

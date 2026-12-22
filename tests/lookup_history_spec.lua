@@ -161,7 +161,7 @@ local function contains(text, value) assert(text:find(value, 1, true), text .. "
 -- Cached text, headers, pronunciation and images; delayed images stay on their node.
 local history = start()
 assert(requests[#requests].callbacks.feature == "dictionary")
-contains(UI.active.text, "Reasoning about the meaning of beaver")
+contains(UI.active.text, 'Reasoning about the meaning of "beaver"')
 assert(not history:can_move(-1) and not history:can_move(1))
 finish("[Beaver]Definition: first answer")
 local first = history:current()
@@ -230,7 +230,7 @@ assert(first.image_descriptor == nil and replacement.cancelled and tail.cancelle
 
 -- Explain keeps independent conversation tails and regenerates the selected focus.
 history = start("AI Explain")
-contains(UI.active.text, "Thinking to explain beaver")
+contains(UI.active.text, 'Thinking to explain "beaver"')
 contains(requests[#requests].messages[1].content, "[link]")
 finish("[None]root explanation")
 first = history:current()
@@ -375,7 +375,7 @@ android = false
 
 -- The non-recursive Simplify and report flows still render and regenerate.
 start("AI Simplify")
-contains(UI.active.text, "Reasoning to simplify beaver")
+contains(UI.active.text, 'Reasoning to simplify "beaver"')
 assert(requests[#requests].callbacks.feature == "dictionary")
 finish("simplified answer")
 assert(not UI.active.lookup_history)
@@ -419,6 +419,14 @@ contains(requests[#requests].messages[#requests[#requests].messages].content, "W
 finish("because")
 contains(UI.active.text, "Why?")
 contains(UI.active.text, "because")
+assert(UI.active.text_lookup_enabled, "Ask must stay available after the first follow-up")
+UI.active.onAskQuestion("And then?")
+run_pending()
+contains(requests[#requests].messages[#requests[#requests].messages].content, "And then?")
+finish("then this")
+contains(UI.active.text, "And then?")
+contains(UI.active.text, "then this")
+assert(UI.active.text_lookup_enabled, "Ask must stay available after later follow-ups")
 UI.active:onClose()
 
 -- Every decoded buffer, including unused fallbacks, is explicitly released once.

@@ -360,6 +360,13 @@ local function shorten_selection(text)
   return cut .. "…"
 end
 
+local function quote_selection(text)
+  if GetText.language() == "fr" then
+    return "« " .. text .. " »"
+  end
+  return '"' .. text .. '"'
+end
+
 function GetText.loading_message(kind, selection)
   if kind == "followup" then
     return GetText.gettext("Thinking about your question...")
@@ -370,7 +377,7 @@ function GetText.loading_message(kind, selection)
   elseif kind == "simplify" then
     msgid = "Reasoning to simplify %1"
   end
-  return GetText.template(GetText.gettext(msgid), shorten_selection(selection))
+  return GetText.template(GetText.gettext(msgid), quote_selection(shorten_selection(selection)))
 end
 
 function GetText.language()

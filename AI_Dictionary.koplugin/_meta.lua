@@ -11,5 +11,5 @@ return {
     name = "aidictionary",
     fullname = _("AI Dictionary"),
     description = _("AI dictionary and explainer"),
-    version = 3.4,
+    version = 3.5,
 }
