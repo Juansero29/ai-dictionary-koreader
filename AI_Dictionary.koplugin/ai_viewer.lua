@@ -397,7 +397,26 @@ function AIViewer:init()
       button.height = button.height or button_content_height
     end
   end
-  local buttons = self.buttons_table or {}
+  local buttons = {}
+  if self.buttons_table then
+    for index, row in ipairs(self.buttons_table) do buttons[index] = row end
+  end
+  if self.wikipedia_title and self.wikipedia_title ~= "" and type(self.onWikipedia) == "function" then
+    local wikipedia_button = {
+      text = self.wikipedia_title .. " - Wikipedia",
+      callback = function()
+        if not self:isTextLookupPending() then self.onWikipedia() end
+      end,
+      hold_callback = self.default_hold_callback,
+    }
+    if self.bottom_sheet then
+      local button_height_scale = self.bottom_sheet_button_height_scale or DEFAULT_BOTTOM_SHEET_BUTTON_HEIGHT_SCALE
+      local button_font_size = scale_size(20, button_height_scale, 1)
+      wikipedia_button.font_size = button_font_size
+      wikipedia_button.height = Screen:scaleBySize(button_font_size)
+    end
+    table.insert(buttons, { wikipedia_button })
+  end
   local default_buttons_row_index = nil
   if self.add_default_buttons or not self.buttons_table then
     default_buttons_row_index = #buttons + 1
@@ -838,7 +857,7 @@ function AIViewer:askAnotherQuestion()
           callback = function()
             local input_text = input_dialog:getInputText()
             if input_text and input_text ~= "" then
-              self:onAskQuestion(input_text)
+              self.onAskQuestion(input_text)
             end
             UIManager:close(input_dialog)
           end,
@@ -1178,6 +1197,8 @@ function AIViewer:update(new_text, new_header_text, options)
     height = self.height,
     buttons_table = self.buttons_table,
     onAskQuestion = self.onAskQuestion,
+    onWikipedia = self.onWikipedia,
+    wikipedia_title = self.wikipedia_title,
     onPronunciation = self.onPronunciation,
     onDeepDive = on_deep_dive,
     deep_dive_focus = deep_dive_focus,

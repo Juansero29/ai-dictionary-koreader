@@ -33,18 +33,25 @@ function WikipediaImage.language()
   return wikipedia_language()
 end
 
-local function build_prompt_suffix(subject)
-  return require("prompt_i18n").wikipedia_suffix(subject, wikipedia_language())
+local function build_prompt_suffix(subject, require_image)
+  return require("prompt_i18n").wikipedia_suffix(subject, wikipedia_language(), require_image)
 end
 
 function WikipediaImage.prompt_suffix()
-  return build_prompt_suffix(require("prompt_i18n").wikipedia_subject_selection())
+  return build_prompt_suffix(require("prompt_i18n").wikipedia_subject_selection(), true)
 end
 
-function WikipediaImage.prompt_suffix_for_deep_dive(focus)
+function WikipediaImage.prompt_suffix_for_link()
+  return build_prompt_suffix(require("prompt_i18n").wikipedia_subject_selection(), false)
+end
+
+function WikipediaImage.prompt_suffix_for_deep_dive(focus, require_image)
   focus = tostring(focus or ""):gsub("[%c%s]+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-  if focus == "" then return WikipediaImage.prompt_suffix() end
-  return build_prompt_suffix(require("prompt_i18n").wikipedia_subject_focus(focus))
+  if focus == "" then
+    if require_image == false then return WikipediaImage.prompt_suffix_for_link() end
+    return WikipediaImage.prompt_suffix()
+  end
+  return build_prompt_suffix(require("prompt_i18n").wikipedia_subject_focus(focus), require_image ~= false)
 end
 
 function WikipediaImage.required_viewport_height()
@@ -190,6 +197,58 @@ function WikipediaImage.parse_thumbnail_response(body)
   local ok, result = pcall(json.decode, body)
   local page = ok and result and result.query and result.query.pages and result.query.pages[1]
   return page and not page.missing and page.thumbnail and page.thumbnail.source or nil
+end
+
+function WikipediaImage.article_api_url(title_answer)
+  local title = clean_title(title_answer)
+  if not title then return nil end
+  return "https://" .. wikipedia_language() .. ".wikipedia.org/w/api.php?action=query&format=json&formatversion=2" ..
+      "&redirects=1&titles=" .. socket_url.escape(title)
+end
+
+function WikipediaImage.parse_article_response(body)
+  local ok, result = pcall(json.decode, body)
+  local page = ok and result and result.query and result.query.pages and result.query.pages[1]
+  if not page or page.missing or type(page.title) ~= "string" or page.title == "" then
+    return nil
+  end
+  return page.title
+end
+
+function WikipediaImage.canonical_article_title(title_answer, cancelled)
+  cancelled = cancelled or function() return false end
+  local api_url = WikipediaImage.article_api_url(title_answer)
+  if not api_url or cancelled() then return nil end
+  local body = get(api_url, "application/json", cancelled)
+  if not body or cancelled() then return nil end
+  return WikipediaImage.parse_article_response(body)
+end
+
+function WikipediaImage.extract_api_url(title_answer)
+  local title = clean_title(title_answer)
+  if not title then return nil end
+  return "https://" .. wikipedia_language() .. ".wikipedia.org/w/api.php?action=query&format=json&formatversion=2" ..
+      "&redirects=1&prop=extracts&explaintext=1&exsectionformat=plain&titles=" .. socket_url.escape(title)
+end
+
+function WikipediaImage.parse_extract_response(body)
+  local ok, result = pcall(json.decode, body)
+  local page = ok and result and result.query and result.query.pages and result.query.pages[1]
+  if not page or page.missing or type(page.extract) ~= "string" then
+    return nil
+  end
+  local extract = page.extract:gsub("^%s+", ""):gsub("%s+$", "")
+  if extract == "" then return nil end
+  return extract, page.title
+end
+
+function WikipediaImage.fetch_extract(title_answer, cancelled)
+  cancelled = cancelled or function() return false end
+  local api_url = WikipediaImage.extract_api_url(title_answer)
+  if not api_url or cancelled() then return nil end
+  local body = get(api_url, "application/json", cancelled)
+  if not body or cancelled() then return nil end
+  return WikipediaImage.parse_extract_response(body)
 end
 
 local function make_boxed_image(source_bb, title)

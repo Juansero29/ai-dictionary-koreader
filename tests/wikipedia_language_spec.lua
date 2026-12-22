@@ -15,7 +15,15 @@ package.loaded.device = {
     getHeight = function() return 800 end,
   },
 }
-package.loaded.json = { decode = function() return {} end }
+package.loaded.json = { decode = function(body)
+  if type(body) == "string" and body:find('"missing":true', 1, true) then
+    return { query = { pages = { { missing = true, title = "Absent" } } } }
+  end
+  if type(body) == "string" and body:find("Château de Vincennes", 1, true) then
+    return { query = { pages = { { title = "Château de Vincennes" } } } }
+  end
+  return {}
+end }
 package.loaded["ui/renderimage"] = {}
 package.loaded["socket.url"] = { escape = function(value) return value end }
 package.loaded.constants = { network = { request_timeout_seconds = 10 } }
@@ -44,6 +52,11 @@ url = WikipediaImage.thumbnail_api_url("Château de Vincennes")
 assert(url:find("https://fr.wikipedia.org/", 1, true), url)
 assert(WikipediaImage.prompt_suffix():find("Wikipédia en fr", 1, true), WikipediaImage.prompt_suffix())
 assert(WikipediaImage.prompt_suffix():find("le texte sélectionné", 1, true), WikipediaImage.prompt_suffix())
+assert(WikipediaImage.prompt_suffix_for_link():find("article sur Wikipédia en fr", 1, true), WikipediaImage.prompt_suffix_for_link())
+assert(not WikipediaImage.prompt_suffix_for_link():find("image d'en-tête", 1, true))
+assert(WikipediaImage.article_api_url("Château de Vincennes"):find("https://fr.wikipedia.org/", 1, true))
+assert(WikipediaImage.parse_article_response('{"query":{"pages":[{"title":"Château de Vincennes"}]}}') == "Château de Vincennes")
+assert(WikipediaImage.parse_article_response('{"query":{"pages":[{"missing":true,"title":"Absent"}]}}') == nil)
 
 print("wikipedia_language_spec: plugin and output language select the Wikipedia edition")
 

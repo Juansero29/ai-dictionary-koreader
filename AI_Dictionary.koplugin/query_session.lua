@@ -19,7 +19,6 @@ local T = _.template
 local QuerySession = {}
 
 local STREAM_UPDATE_TOKEN_INTERVAL = 10
-local ONLINE_WAIT_MESSAGE = "Getting the answer..."
 
 local function output_language_suffix()
   local PromptI18n = require("prompt_i18n")
@@ -82,6 +81,69 @@ function QuerySession.stream_answer(chatgpt_viewer, message_history, is_dictiona
     current_viewer.stream_cancel = not (session and session.stream_finished) and cancel_stream or nil
     if session then session.current_viewer = current_viewer end
     repaint_now()
+  end
+
+  local function refresh_wikipedia_button()
+    if not session or session.cancelled then return end
+    local viewer = session.current_viewer
+    if not viewer or viewer:isTextLookupPending() then return end
+    viewer.wikipedia_title = session.wikipedia_title
+    viewer.onWikipedia = session.wikipedia_title and session.open_wikipedia or nil
+    refresh_current_viewer()
+  end
+
+  local function schedule_wikipedia_article(title)
+    if not session or session.image_lookup_scheduled or not title then return end
+    session.image_lookup_scheduled = true
+
+    local function finish_article_lookup(canonical)
+      session.image_lookup_cancel = nil
+      if session.cancelled or type(canonical) ~= "string" or canonical == "" then return end
+      session.wikipedia_title = canonical
+      refresh_wikipedia_button()
+    end
+
+    if Device.isAndroid and Device:isAndroid() then
+      local api_url = WikipediaImage.article_api_url(title)
+      if not api_url then return end
+      local cancelled = false
+      local current_cancel = AndroidHttpWorker.start({
+        url = api_url,
+        method = "GET",
+        accept = "application/json",
+        user_agent = "AI-Dictionary-KOReader/experimental-wikipedia-image",
+        timeout_seconds = REQUEST_TIMEOUT_SECONDS,
+      }, {
+        on_complete = function(code, body)
+          if cancelled or session.cancelled or code ~= 200 then return end
+          finish_article_lookup(WikipediaImage.parse_article_response(body))
+        end,
+        on_error = function() end,
+      })
+      session.image_lookup_cancel = function()
+        if cancelled then return end
+        cancelled = true
+        if current_cancel then ErrorBoundary.call("cancel Wikipedia article lookup", current_cancel) end
+      end
+      return
+    end
+
+    local canonical = nil
+    local cancel_background_lookup = BackgroundWorker.start(function(emit)
+      local found = WikipediaImage.canonical_article_title(title)
+      if found then emit(found) end
+    end, {
+      on_message = function(found)
+        if not session.cancelled then canonical = found end
+      end,
+      on_complete = ErrorBoundary.wrap("finish Wikipedia article lookup", function()
+        finish_article_lookup(canonical)
+      end),
+      on_error = function() end,
+    })
+    session.image_lookup_cancel = function()
+      ErrorBoundary.call("cancel Wikipedia article lookup", cancel_background_lookup)
+    end
   end
 
   local function schedule_wikipedia_image(title)
@@ -241,14 +303,18 @@ function QuerySession.stream_answer(chatgpt_viewer, message_history, is_dictiona
   end
 
   local function visible_response(response)
-    if not session or not session.image_protocol or session.skip_wikipedia_metadata then
+    if not session or not (session.image_protocol or session.wikipedia_link) or session.skip_wikipedia_metadata then
       return response, true
     end
     local title, visible, complete = WikipediaImage.parse_response(response)
     if not complete then return "", false end
     if not session.metadata_received then
       session.metadata_received = true
-      schedule_wikipedia_image(title)
+      if session.wikipedia_link then
+        schedule_wikipedia_article(title)
+      else
+        schedule_wikipedia_image(title)
+      end
     end
     return visible, true
   end
@@ -415,7 +481,8 @@ function QuerySession.query(plugin, reader_highlight_instance, dialog_title, pre
       context = context,
       title = dialog_title,
       is_dictionary = dialog_title == "AI Dictionary",
-      image_protocol = Config.is_images_enabled(),
+      image_protocol = Config.is_images_enabled() and dialog_title == "AI Dictionary",
+      wikipedia_link = Config.is_images_enabled() and dialog_title == "AI Explain",
       query_text = query_text,
       language_suffix = output_language_suffix(),
       feature = dialog_title == "AI Dictionary" and "dictionary" or "explain",
@@ -424,9 +491,11 @@ function QuerySession.query(plugin, reader_highlight_instance, dialog_title, pre
   end
 
   local session = { cancelled = false }
+  local wait_text = _.loading_message("simplify", context.display_selection)
+  state.last_wait_text = wait_text
   local chatgpt_viewer = AIViewer:new {
     title = dialog_title,
-    text = _(ONLINE_WAIT_MESSAGE),
+    text = wait_text,
     benedict = plugin,
     lookup_session = session,
     user_scroll_enabled = false,
@@ -467,6 +536,7 @@ end
 
 function QuerySession.start_report(report_viewer, report_prompt)
   report_prompt = report_prompt .. output_language_suffix()
+  state.last_wait_text = _("Generating report...")
   state.last_query = report_prompt
   state.last_preface_with_selection = false
   state.last_display_selection = ""
@@ -501,7 +571,7 @@ function QuerySession.regenerate(plugin, chatgpt_viewer)
   end
   local old_images = chatgpt_viewer.images
   chatgpt_viewer.images = nil
-    local updated_viewer = chatgpt_viewer:update(_(ONLINE_WAIT_MESSAGE), nil, {
+    local updated_viewer = chatgpt_viewer:update(state.last_wait_text or _.loading_message("simplify", state.last_display_selection), nil, {
     user_scroll_enabled = false,
     text_lookup_enabled = false,
   })

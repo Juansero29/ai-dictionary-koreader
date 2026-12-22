@@ -1,5 +1,8 @@
 local UIManager = require("ui/uimanager")
+local Device = require("device")
 local AIViewer = require("ai_viewer")
+local AndroidHttpWorker = require("android_http_worker")
+local BackgroundWorker = require("background_worker")
 local AnswerFormatter = require("answer_formatter")
 local Config = require("configuration_manager")
 local DeepDive = require("deep_dive")
@@ -28,7 +31,7 @@ local function dispose_entry(entry)
     entry.query_start_action = nil
   end
   -- One failed cancellation must not prevent other entries/buffers being freed.
-  for _, key in ipairs({ "stream_cancel", "image_lookup_cancel" }) do
+  for _, key in ipairs({ "stream_cancel", "image_lookup_cancel", "wikipedia_open_cancel" }) do
     local cancel = entry[key]
     entry[key] = nil
     if cancel then ErrorBoundary.call("cancel history entry", cancel) end
@@ -65,9 +68,11 @@ end
 function RecursiveLookup:show(entry)
   local viewer = AIViewer:new {
     title = self.title,
-    text = entry.answer_text or _("Getting the answer..."),
+    text = entry.answer_text or entry.loading_text or _.loading_message(self.is_dictionary and "dictionary" or "explain", entry.selection),
     header_text = entry.header_text,
     images = entry.image_descriptor and { entry.image_descriptor } or nil,
+    wikipedia_title = entry.wikipedia_title,
+    onWikipedia = entry.wikipedia_title and entry.open_wikipedia or nil,
     benedict = self.plugin,
     lookup_session = entry,
     lookup_history = self.history,
@@ -106,6 +111,7 @@ function RecursiveLookup:new_entry(selection, selection_context, messages, path)
     cancelled = false,
     finished = false,
     image_protocol = self.image_protocol,
+    wikipedia_link = self.wikipedia_link,
     no_image_placeholder_path = self.plugin.path .. "/Resources/no-image-placeholder.jpg",
     plugin_path = self.plugin.path,
     selection = selection,
@@ -122,6 +128,10 @@ function RecursiveLookup:new_entry(selection, selection_context, messages, path)
   end
   entry.text_lookup_callback = self.lookup_callback
   entry.regenerate = self.regenerate_callback
+  entry.loading_text = _.loading_message(self.is_dictionary and "dictionary" or "explain", selection)
+  entry.open_wikipedia = function()
+    self:open_wikipedia(entry)
+  end
   return entry
 end
 
@@ -182,7 +192,11 @@ function RecursiveLookup:lookup(selection, popup_context)
     path = copy_list(current.deep_dive_path)
     path[#path + 1] = selection
     prompt = DeepDive.build_prompt(path)
-    if self.image_protocol then prompt = prompt .. WikipediaImage.prompt_suffix_for_deep_dive(selection) end
+    if self.wikipedia_link then
+      prompt = prompt .. WikipediaImage.prompt_suffix_for_deep_dive(selection, false)
+    elseif self.image_protocol then
+      prompt = prompt .. WikipediaImage.prompt_suffix_for_deep_dive(selection)
+    end
     -- Lists are copied; immutable messages can be shared without sharing the
     -- mutable conversation tail with previous or discarded nodes.
     messages = copy_list(current.message_history)
@@ -200,7 +214,8 @@ function RecursiveLookup:ask(question)
   local viewer = entry and entry.current_viewer
   if not entry or entry.cancelled or not entry.finished or not viewer then return end
   if viewer:isTextLookupPending() then return end
-  question = tostring(question or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if type(question) ~= "string" then return end
+  question = question:gsub("^%s+", ""):gsub("%s+$", "")
   if question == "" then return end
 
   local messages = entry.message_history
@@ -217,7 +232,7 @@ function RecursiveLookup:ask(question)
   entry.finished = false
   entry.succeeded = false
   entry.stream_finished = false
-  entry.answer_text = prefix .. _("Getting the answer...")
+  entry.answer_text = prefix .. _.loading_message("followup")
   self:show(entry)
   entry.query_start_action = ErrorBoundary.wrap("start follow-up question", function()
     entry.query_start_action = nil
@@ -262,6 +277,86 @@ function RecursiveLookup:regenerate()
   self:run(entry)
 end
 
+function RecursiveLookup:open_wikipedia(entry)
+  local title = entry and entry.wikipedia_title
+  if type(title) ~= "string" or title == "" or entry.cancelled then return end
+  if entry.wikipedia_open_cancel then
+    ErrorBoundary.call("cancel Wikipedia article", entry.wikipedia_open_cancel)
+    entry.wikipedia_open_cancel = nil
+  end
+
+  local article_closed = false
+  local article_viewer = AIViewer:new {
+    title = title,
+    text = _("Loading the Wikipedia article..."),
+    benedict = self.plugin,
+    user_scroll_enabled = false,
+    bottom_sheet = true,
+    bottom_sheet_position = self.context.viewer_position,
+    close_callback = function() article_closed = true end,
+  }
+  UIManager:show(article_viewer)
+
+  local function show_article(extract)
+    entry.wikipedia_open_cancel = nil
+    if article_closed or entry.cancelled then return end
+    local text = extract or _("Could not load the Wikipedia article.")
+    article_viewer = article_viewer:update(text, nil, { user_scroll_enabled = true })
+  end
+
+  if Device.isAndroid and Device:isAndroid() then
+    local api_url = WikipediaImage.extract_api_url(title)
+    if not api_url then
+      show_article(nil)
+      return
+    end
+    local cancelled = false
+    local cancel_request = AndroidHttpWorker.start({
+      url = api_url,
+      method = "GET",
+      accept = "application/json",
+      user_agent = "AI-Dictionary-KOReader/experimental-wikipedia-image",
+      timeout_seconds = require("constants").network.request_timeout_seconds,
+    }, {
+      on_complete = function(code, body)
+        if cancelled then return end
+        local extract = code == 200 and WikipediaImage.parse_extract_response(body) or nil
+        show_article(extract)
+      end,
+      on_error = function()
+        if not cancelled then show_article(nil) end
+      end,
+    })
+    entry.wikipedia_open_cancel = function()
+      if cancelled then return end
+      cancelled = true
+      article_closed = true
+      if cancel_request then ErrorBoundary.call("cancel Wikipedia article download", cancel_request) end
+    end
+    return
+  end
+
+  local extract = nil
+  local cancel_request = BackgroundWorker.start(function(emit)
+    local text = WikipediaImage.fetch_extract(title)
+    if text then emit(text) end
+  end, {
+    on_message = function(text)
+      if not entry.cancelled then extract = text end
+    end,
+    on_complete = ErrorBoundary.wrap("show Wikipedia article", function()
+      show_article(extract)
+    end),
+    on_error = ErrorBoundary.wrap("fail Wikipedia article", function()
+      show_article(nil)
+    end),
+  })
+  entry.wikipedia_open_cancel = function()
+    article_closed = true
+    ErrorBoundary.call("cancel Wikipedia article download", cancel_request)
+  end
+end
+
 function RecursiveLookup.start(options)
   local self = setmetatable(options, RecursiveLookup)
   self.history = LookupHistory.new(dispose_entry)
@@ -276,7 +371,11 @@ function RecursiveLookup.start(options)
   end)
   local prompt = self.query_text
   self.query_text = nil
-  if self.image_protocol then prompt = prompt .. WikipediaImage.prompt_suffix() end
+  if self.wikipedia_link then
+    prompt = prompt .. WikipediaImage.prompt_suffix_for_link()
+  elseif self.image_protocol then
+    prompt = prompt .. WikipediaImage.prompt_suffix()
+  end
   prompt = prompt .. self.language_suffix
   local entry = self:new_entry(self.context.display_selection, self.context.selection_context,
     { { role = "user", content = prompt } },

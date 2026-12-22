@@ -82,7 +82,13 @@ local function image(title)
 end
 local Wiki = {
   prompt_suffix = function() return " [image]" end,
-  prompt_suffix_for_deep_dive = function(term) return " [image for " .. term .. "]" end,
+  prompt_suffix_for_link = function() return " [link]" end,
+  prompt_suffix_for_deep_dive = function(term, require_image)
+    if require_image == false then return " [link for " .. term .. "]" end
+    return " [image for " .. term .. "]"
+  end,
+  article_api_url = function(title) return "article/" .. title end,
+  parse_article_response = function(body) return body end,
   required_viewport_height = function() return 200 end,
   new_placeholder = function(title) return { bb = buffer(), title = title, is_placeholder = true } end,
   from_file = function(_, title) return image(title) end,
@@ -155,6 +161,7 @@ local function contains(text, value) assert(text:find(value, 1, true), text .. "
 -- Cached text, headers, pronunciation and images; delayed images stay on their node.
 local history = start()
 assert(requests[#requests].callbacks.feature == "dictionary")
+contains(UI.active.text, "Reasoning about the meaning of beaver")
 assert(not history:can_move(-1) and not history:can_move(1))
 finish("[Beaver]Definition: first answer")
 local first = history:current()
@@ -222,7 +229,10 @@ assert(history.closed and #history.entries == 0 and history.index == 0)
 assert(first.image_descriptor == nil and replacement.cancelled and tail.cancelled)
 
 -- Explain keeps independent conversation tails and regenerates the selected focus.
-history = start("AI Explain"); finish("[None]root explanation")
+history = start("AI Explain")
+contains(UI.active.text, "Thinking to explain beaver")
+contains(requests[#requests].messages[1].content, "[link]")
+finish("[None]root explanation")
 first = history:current()
 lookup("architecture"); finish("[None]architecture explanation")
 second = history:current()
@@ -233,7 +243,7 @@ go(-1); regenerate()
 local messages = requests[#requests].messages
 assert(#messages == 3 and messages[2].content == "root explanation")
 contains(messages[3].content, "beaver -> architecture")
-contains(messages[3].content, "[image for architecture]")
+contains(messages[3].content, "[link for architecture]")
 finish("[None]new architecture explanation")
 assert(history.entries[3] == third and third.message_history[4].content == "architecture explanation")
 lookup("bridges"); finish()
@@ -282,11 +292,18 @@ for _, kind in ipairs({ "AI Dictionary", "AI Explain" }) do
   local partial_image = partial.image_descriptor
   assert(history:can_move(-1) and not partial.finished)
   contains(UI.active.text, "partial answer")
+  if kind == "AI Dictionary" then
+    assert(partial_image, "dictionary lookup should reserve an image")
+  else
+    assert(not partial_image, "explain should not embed a Wikipedia image")
+  end
   go(-1)
   assert(history:current() == saved and UI.active.text == saved_text)
   assert(#history.entries == 1 and not history:can_move(1))
   assert(partial.cancelled and partial_request.cancelled and partial_image_job.cancelled)
-  assert(partial_image.bb == nil and partial_image.hi_bb == nil)
+  if partial_image then
+    assert(partial_image.bb == nil and partial_image.hi_bb == nil)
+  end
   shown, log_count = UI.shows, #logs
   partial_request.callbacks.on_delta("", "[Late]stale delta", 100)
   partial_request.callbacks.on_done("[Late]stale answer")
@@ -358,6 +375,7 @@ android = false
 
 -- The non-recursive Simplify and report flows still render and regenerate.
 start("AI Simplify")
+contains(UI.active.text, "Reasoning to simplify beaver")
 assert(requests[#requests].callbacks.feature == "dictionary")
 finish("simplified answer")
 assert(not UI.active.lookup_history)
@@ -375,10 +393,26 @@ assert(requests[#requests].callbacks.feature == "explain")
 contains(UI.active.text, "regenerated report")
 UI.active:onClose()
 
+-- Explain offers a Wikipedia button only after the article is confirmed, and does not embed an image.
+history = start("AI Explain")
+finish("[Castle]castle explanation")
+assert(not UI.active.images)
+local article_job = image_jobs[#image_jobs]
+article_job.callbacks.on_message("Castle")
+article_job.callbacks.on_complete()
+assert(UI.active.wikipedia_title == "Castle" and type(UI.active.onWikipedia) == "function")
+contains(UI.active.text, "castle explanation")
+UI.active:onClose()
+
 -- A finished answer can take a follow-up question in the same window.
 history = start("AI Explain")
 finish("[None]first explanation")
 assert(type(UI.active.onAskQuestion) == "function")
+local requests_before_bad_question = #requests
+UI.active.onAskQuestion(UI.active)
+assert(#requests == requests_before_bad_question, "a table must not be sent as a follow-up question")
+assert(UI.active.lookup_session.query_start_action == nil, "a table must not start a follow-up query")
+contains(UI.active.text, "first explanation")
 UI.active.onAskQuestion("Why?")
 run_pending()
 contains(requests[#requests].messages[#requests[#requests].messages].content, "Why?")

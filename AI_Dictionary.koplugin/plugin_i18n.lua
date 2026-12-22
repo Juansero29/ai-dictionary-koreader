@@ -109,6 +109,12 @@ local translations = {
     ["1 Year"] = "1 año",
     ["All Time"] = "Todo el tiempo",
     ["Getting the answer..."] = "Obteniendo la respuesta...",
+    ["Thinking to explain %1"] = "Reflexión en curso para explicar %1",
+    ["Reasoning to simplify %1"] = "Razonamiento en curso para simplificar %1",
+    ["Reasoning about the meaning of %1"] = "Razonamiento en curso sobre el significado de %1",
+    ["Thinking about your question..."] = "Reflexión en curso para responder a tu pregunta...",
+    ["Loading the Wikipedia article..."] = "Cargando el artículo de Wikipedia...",
+    ["Could not load the Wikipedia article."] = "No se pudo cargar el artículo de Wikipedia.",
     ["Generating report..."] = "Generando informe...",
     ["Loading..."] = "Cargando...",
     ["Ask another question"] = "Hacer otra pregunta",
@@ -153,12 +159,12 @@ local translations = {
     ["Request cancelled after the maximum timeout (%1 seconds)."] = "Consulta cancelada tras el tiempo de espera máximo (%1 segundos).",
   },
   fr = {
-    ["AI Dictionary"] = "Dictionnaire AI",
+    ["AI Dictionary"] = "Dictionnaire IA",
     ["AI Explain"] = "Expliquer avec l'IA",
     ["AI Simplify"] = "Simplifier avec l'IA",
     ["AI dictionary and explainer"] = "Dictionnaire et explicateur IA",
-    ["AI Dictionary settings"] = "Paramètres Dictionnaire AI",
-    ["AI Dictionary Lookups Report"] = "Rapport des consultations Dictionnaire AI",
+    ["AI Dictionary settings"] = "Paramètres Dictionnaire IA",
+    ["AI Dictionary Lookups Report"] = "Rapport des consultations Dictionnaire IA",
     ["API key"] = "Clé API",
     ["Text endpoint URL"] = "URL de l'endpoint texte",
     ["Text model"] = "Modèle de texte",
@@ -229,6 +235,12 @@ local translations = {
     ["1 Year"] = "1 an",
     ["All Time"] = "Tout",
     ["Getting the answer..."] = "Récupération de la réponse...",
+    ["Thinking to explain %1"] = "Réflexion en cours pour expliquer %1",
+    ["Reasoning to simplify %1"] = "Raisonnement en cours pour simplifier %1",
+    ["Reasoning about the meaning of %1"] = "Raisonnement en cours pour la signification de %1",
+    ["Thinking about your question..."] = "Réflexion en cours pour répondre à votre question...",
+    ["Loading the Wikipedia article..."] = "Chargement de l'article Wikipédia...",
+    ["Could not load the Wikipedia article."] = "Impossible de charger l'article Wikipédia.",
     ["Generating report..."] = "Génération du rapport...",
     ["Loading..."] = "Chargement...",
     ["Ask another question"] = "Poser une autre question",
@@ -242,7 +254,7 @@ local translations = {
     ["Set %1"] = "Définir %1",
     ["Enter a Lua literal: string, number, boolean, or table."] = "Saisissez un littéral Lua : chaîne, nombre, booléen ou table.",
     ["Enter a Lua identifier, for example: additional_parameters"] = "Saisissez un identifiant Lua, par exemple : additional_parameters",
-    ["AI Dictionary settings saved."] = "Paramètres Dictionnaire AI enregistrés.",
+    ["AI Dictionary settings saved."] = "Paramètres Dictionnaire IA enregistrés.",
     ["Could not save configuration.lua:\n%1"] = "Impossible d'enregistrer configuration.lua :\n%1",
     ["Please enter a valid number."] = "Veuillez saisir un nombre valide.",
     ["Please enter a valid non-nil Lua value.\n%1"] = "Veuillez saisir une valeur Lua valide (non nil).\n%1",
@@ -255,14 +267,14 @@ local translations = {
     ["No API key configured."] = "Aucune clé API configurée.",
     ["Incomplete AI response: the connection ended before the stream completed."] = "Réponse IA incomplète : la connexion s'est terminée avant la fin du flux.",
     ["Debug: prompt sent to AI"] = "Débogage : prompt envoyé à l'IA",
-    ["AI Dictionary is up to date."] = "Dictionnaire AI est à jour.",
-    ["An AI Dictionary update check is already in progress."] = "Une vérification des mises à jour de Dictionnaire AI est déjà en cours.",
+    ["AI Dictionary is up to date."] = "Dictionnaire IA est à jour.",
+    ["An AI Dictionary update check is already in progress."] = "Une vérification des mises à jour de Dictionnaire IA est déjà en cours.",
     ["Could not check for updates while offline."] = "Impossible de vérifier les mises à jour hors ligne.",
-    ["Could not check for AI Dictionary updates:\n%1"] = "Impossible de vérifier les mises à jour de Dictionnaire AI :\n%1",
-    ["AI Dictionary %1 is available.\n\nInstalled version: %2\n\nUpdate now?"] = "Dictionnaire AI %1 est disponible.\n\nVersion installée : %2\n\nMettre à jour maintenant ?",
-    ["Updating AI Dictionary..."] = "Mise à jour de Dictionnaire AI...",
-    ["AI Dictionary update failed:\n%1"] = "Échec de la mise à jour de Dictionnaire AI :\n%1",
-    ["AI Dictionary was updated.\n\nPlease quit and restart KOReader to load the new version."] = "Dictionnaire AI a été mis à jour.\n\nQuittez et relancez KOReader pour charger la nouvelle version.",
+    ["Could not check for AI Dictionary updates:\n%1"] = "Impossible de vérifier les mises à jour de Dictionnaire IA :\n%1",
+    ["AI Dictionary %1 is available.\n\nInstalled version: %2\n\nUpdate now?"] = "Dictionnaire IA %1 est disponible.\n\nVersion installée : %2\n\nMettre à jour maintenant ?",
+    ["Updating AI Dictionary..."] = "Mise à jour de Dictionnaire IA...",
+    ["AI Dictionary update failed:\n%1"] = "Échec de la mise à jour de Dictionnaire IA :\n%1",
+    ["AI Dictionary was updated.\n\nPlease quit and restart KOReader to load the new version."] = "Dictionnaire IA a été mis à jour.\n\nQuittez et relancez KOReader pour charger la nouvelle version.",
     ["Could not open settings:\n%1"] = "Impossible d'ouvrir les paramètres :\n%1",
     ["Request timeout"] = "Délai de requête",
     ["Request timeout: %1 s"] = "Délai de requête : %1 s",
@@ -324,6 +336,41 @@ function GetText.gettext(msgid)
   end
 
   return koreader_gettext(msgid)
+end
+
+local function shorten_selection(text)
+  text = tostring(text or ""):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+  if text == "" then return "…" end
+  local limit = 64
+  if #text <= limit then return text end
+  local cut = text:sub(1, limit)
+  while #cut > 0 do
+    local byte = cut:byte(#cut)
+    if byte < 0x80 or byte >= 0xC0 then break end
+    cut = cut:sub(1, #cut - 1)
+  end
+  if #cut > 0 then
+    local byte = cut:byte(#cut)
+    if byte >= 0xC0 then cut = cut:sub(1, #cut - 1) end
+  end
+  local space = cut:match("^.*() ")
+  if space and space > 20 then cut = cut:sub(1, space - 1) end
+  cut = cut:gsub("%s+$", "")
+  if cut == "" then return "…" end
+  return cut .. "…"
+end
+
+function GetText.loading_message(kind, selection)
+  if kind == "followup" then
+    return GetText.gettext("Thinking about your question...")
+  end
+  local msgid = "Reasoning about the meaning of %1"
+  if kind == "explain" then
+    msgid = "Thinking to explain %1"
+  elseif kind == "simplify" then
+    msgid = "Reasoning to simplify %1"
+  end
+  return GetText.template(GetText.gettext(msgid), shorten_selection(selection))
 end
 
 function GetText.language()

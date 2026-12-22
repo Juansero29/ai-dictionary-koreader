@@ -185,23 +185,31 @@ function PromptI18n.deep_dive(path, focus)
     "Keep your explanation brief (under 90 words, ONLY ONE PARAGRAPH), and ask no questions at the end."
 end
 
-function PromptI18n.wikipedia_suffix(subject, wiki_language)
+function PromptI18n.wikipedia_suffix(subject, wiki_language, require_image)
   local language = PromptI18n.language()
+  if require_image == nil then require_image = true end
   if language == "fr" then
+    local choice = require_image
+      and ("Choisis un titre seulement si " .. subject .. " peut être représenté fidèlement par un sujet précis qui a certainement un article sur Wikipédia en " .. wiki_language .. " avec une image d'en-tête représentative (bons candidats : personnes célèbres, outils, entreprises, jeux, films, livres, aliments, animaux et légumes). Sinon, utilise None.")
+      or ("Choisis un titre seulement si " .. subject .. " correspond à un sujet précis qui a certainement un article sur Wikipédia en " .. wiki_language .. ". Sinon, utilise None.")
     return "\n\nAvant la réponse visible, écris exactement une ligne de métadonnées sous cette forme :\n" ..
       "<aidictionary-wikipedia>titre COMPLET de l'article sur Wikipédia en " .. wiki_language .. ", avec une précision de désambiguïsation si nécessaire (par exemple (jeu vidéo)), ou None</aidictionary-wikipedia>\n" ..
-      "Choisis un titre seulement si " .. subject .. " peut être représenté fidèlement par un sujet précis qui a certainement un article sur Wikipédia en " .. wiki_language .. " avec une image d'en-tête représentative (bons candidats : personnes célèbres, outils, entreprises, jeux, films, livres, aliments, animaux et légumes). Sinon, utilise None. Écris cette ligne de métadonnées en premier, puis suis exactement toutes les consignes de la réponse."
+      choice .. " Écris cette ligne de métadonnées en premier, puis suis exactement toutes les consignes de la réponse."
   end
   if language == "es" then
+    local choice = require_image
+      and ("Elige un título solo si " .. subject .. " puede representarse fielmente con un tema concreto que con seguridad tiene un artículo en Wikipedia en " .. wiki_language .. " con una imagen inicial representativa (buenos candidatos: personas famosas, herramientas, empresas, juegos, películas, libros, alimentos, animales y verduras). Si no, usa None.")
+      or ("Elige un título solo si " .. subject .. " corresponde a un tema concreto que con seguridad tiene un artículo en Wikipedia en " .. wiki_language .. ". Si no, usa None.")
     return "\n\nAntes de la respuesta visible, escribe exactamente una línea de metadatos con esta forma:\n" ..
       "<aidictionary-wikipedia>título COMPLETO del artículo en Wikipedia en " .. wiki_language .. ", con una aclaración de desambiguación si hace falta (por ejemplo (videojuego)), o None</aidictionary-wikipedia>\n" ..
-      "Elige un título solo si " .. subject .. " puede representarse fielmente con un tema concreto que con seguridad tiene un artículo en Wikipedia en " .. wiki_language .. " con una imagen inicial representativa (buenos candidatos: personas famosas, herramientas, empresas, juegos, películas, libros, alimentos, animales y verduras). Si no, usa None. Escribe esta línea de metadatos primero y luego sigue exactamente todas las instrucciones de la respuesta."
+      choice .. " Escribe esta línea de metadatos primero y luego sigue exactamente todas las instrucciones de la respuesta."
   end
-  return [[
-
-Before the user-visible answer, output exactly one metadata line in this form:
-<aidictionary-wikipedia>FULL title of the article on the ]] .. wiki_language .. [[ Wikipedia, plus a disambiguation hint if necessary (e.g. (Video Game)), or None</aidictionary-wikipedia>
-Choose a title only when ]] .. subject .. [[ can be represented accurately by one specific subject that definitely has an article on the ]] .. wiki_language .. [[ Wikipedia with a representative lead image (strong candidates: famous people, tools, companies, games, movies, books, food items, animals and vegetables). Otherwise use None. Output this metadata line first, then follow all the original answer instructions exactly.]]
+  local choice = require_image
+    and ("Choose a title only when " .. subject .. " can be represented accurately by one specific subject that definitely has an article on the " .. wiki_language .. " Wikipedia with a representative lead image (strong candidates: famous people, tools, companies, games, movies, books, food items, animals and vegetables). Otherwise use None.")
+    or ("Choose a title only when " .. subject .. " matches one specific subject that definitely has an article on the " .. wiki_language .. " Wikipedia. Otherwise use None.")
+  return "\n\nBefore the user-visible answer, output exactly one metadata line in this form:\n" ..
+    "<aidictionary-wikipedia>FULL title of the article on the " .. wiki_language .. " Wikipedia, plus a disambiguation hint if necessary (e.g. (Video Game)), or None</aidictionary-wikipedia>\n" ..
+    choice .. " Output this metadata line first, then follow all the original answer instructions exactly."
 end
 
 function PromptI18n.wikipedia_subject_selection()
