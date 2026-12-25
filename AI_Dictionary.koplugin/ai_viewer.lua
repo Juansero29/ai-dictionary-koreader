@@ -122,6 +122,68 @@ local function clamp(value, minimum, maximum)
   return value
 end
 
+local function device_can_copy()
+  local has_clipboard = false
+  if type(Device.hasClipboard) == "function" then
+    local ok, value = pcall(function() return Device:hasClipboard() end)
+    has_clipboard = ok and value and true or false
+  else
+    has_clipboard = Device.hasClipboard and true or false
+  end
+  return has_clipboard and Device.input and type(Device.input.setClipboardText) == "function"
+end
+
+local function strip_ptf_markers(text)
+  text = tostring(text or "")
+  return (text:gsub("\u{FFF1}", ""):gsub("\u{FFF2}", ""):gsub("\u{FFF3}", ""))
+end
+
+-- Keep a readable sheet when the highlight leaves too little room beside it.
+-- A full-screen or downward selection otherwise shrinks the popup to the
+-- leftover gap and pins that tiny remainder to the top of the screen.
+local function choose_bottom_sheet_placement(opts)
+  local height = opts.height
+  local textw_height = opts.textw_height
+  local position = opts.position
+  local content_y = nil
+  local selection_bounds = opts.selection_bounds
+
+  if type(selection_bounds) ~= "table"
+      or type(selection_bounds.top) ~= "number"
+      or type(selection_bounds.bottom) ~= "number" then
+    return height, textw_height, position, content_y
+  end
+
+  local space_below = opts.screen_height - opts.padding_v - selection_bounds.bottom - opts.selection_padding
+  local space_above = selection_bounds.top - opts.selection_padding - opts.padding_v
+  local visible_height = height + 2 * opts.border_size
+
+  if visible_height <= space_below then
+    position = "bottom"
+    content_y = selection_bounds.bottom + opts.selection_padding
+  elseif visible_height <= space_above then
+    position = "top"
+    content_y = selection_bounds.top - opts.selection_padding - visible_height
+  else
+    height = opts.max_height
+    textw_height = math.max(1, height - opts.non_text_height)
+    if space_above > space_below then
+      position = "top"
+    else
+      position = "bottom"
+    end
+    return height, textw_height, position, nil
+  end
+
+  visible_height = height + 2 * opts.border_size
+  content_y = clamp(
+    content_y,
+    opts.padding_v,
+    math.max(opts.padding_v, opts.screen_height - opts.padding_v - visible_height)
+  )
+  return height, textw_height, position, content_y
+end
+
 local function measure_text_line_height(args)
   local probe = TextBoxWidget:new {
     text = "",
@@ -392,6 +454,17 @@ function AIViewer:init()
       hold_callback = self.default_hold_callback,
     })
   end
+  if device_can_copy() then
+    table.insert(default_buttons, {
+      text = _("Copy"),
+      callback = function()
+        if not self:isTextLookupPending() then
+          self:copyViewerText()
+        end
+      end,
+      hold_callback = self.default_hold_callback,
+    })
+  end
   table.insert(default_buttons, {
     text = _("✕"),
     callback = function()
@@ -577,31 +650,19 @@ function AIViewer:init()
       self.height = math.max(minimum_sheet_height, bottom_sheet_max_height)
       textw_height = self.height - non_text_height
     end
-    local selection_bounds = self.bottom_sheet_selection_bounds
-    if type(selection_bounds) == "table"
-        and type(selection_bounds.top) == "number"
-        and type(selection_bounds.bottom) == "number" then
-      local space_below = screen_height - bottom_sheet_padding_v - selection_bounds.bottom - bottom_sheet_selection_padding
-      local space_above = selection_bounds.top - bottom_sheet_selection_padding - bottom_sheet_padding_v
-      local visible_height = self.height + 2 * bottom_sheet_border_size
-      if visible_height <= space_below then
-        self.bottom_sheet_position = "bottom"
-        bottom_sheet_content_y = selection_bounds.bottom + bottom_sheet_selection_padding
-      else
-        self.bottom_sheet_position = "top"
-        if visible_height > space_above then
-          self.height = math.max(minimum_sheet_height, space_above - 2 * bottom_sheet_border_size)
-          textw_height = self.height - non_text_height
-          visible_height = self.height + 2 * bottom_sheet_border_size
-        end
-        bottom_sheet_content_y = selection_bounds.top - bottom_sheet_selection_padding - visible_height
-      end
-      bottom_sheet_content_y = clamp(
-        bottom_sheet_content_y,
-        bottom_sheet_padding_v,
-        math.max(bottom_sheet_padding_v, screen_height - bottom_sheet_padding_v - visible_height)
-      )
-    end
+    self.height, textw_height, self.bottom_sheet_position, bottom_sheet_content_y =
+      choose_bottom_sheet_placement {
+        selection_bounds = self.bottom_sheet_selection_bounds,
+        screen_height = screen_height,
+        padding_v = bottom_sheet_padding_v,
+        selection_padding = bottom_sheet_selection_padding,
+        border_size = bottom_sheet_border_size,
+        height = self.height,
+        textw_height = textw_height,
+        position = self.bottom_sheet_position,
+        max_height = bottom_sheet_max_height,
+        non_text_height = non_text_height,
+      }
   else
     textw_height = self.height - non_text_height
   end
@@ -1069,6 +1130,23 @@ function AIViewer:copySelection(text, start_idx, end_idx)
   UIManager:show(Notification:new {
     text = start_idx == end_idx and _("Word copied to clipboard.")
         or _("Selection copied to clipboard."),
+  })
+end
+
+function AIViewer:copyViewerText()
+  if not device_can_copy() then return end
+  local parts = {}
+  local header = strip_ptf_markers(self.header_text):gsub("^%s+", ""):gsub("%s+$", "")
+  local body = strip_ptf_markers(self.text):gsub("^%s+", ""):gsub("%s+$", "")
+  if header ~= "" then
+    parts[#parts + 1] = header
+  end
+  if body ~= "" then
+    parts[#parts + 1] = body
+  end
+  Device.input.setClipboardText(table.concat(parts, "\n\n"))
+  UIManager:show(Notification:new {
+    text = _("Copied to clipboard."),
   })
 end
 
