@@ -138,6 +138,26 @@ assert(almost_full.scroll_text_w.height >= 400, "near-fullscreen selection left 
 local mid_large = make_viewer({ top = 180, bottom = 700 })
 assert(mid_large.height >= 700, "a tall mid-screen selection must not collapse the sheet")
 
+local function frame_children(viewer)
+  return viewer.frame and viewer.frame[1]
+end
+
+local function assert_buttons_below_text(viewer, label)
+  local children = frame_children(viewer)
+  assert(children and #children >= 2, label .. " is missing the popup layout")
+  local first, last = children[1], children[#children]
+  assert(first and first[1] ~= viewer.button_table, label .. " still shows action buttons above the answer")
+  assert(last and last[1] == viewer.button_table, label .. " must keep action buttons at the bottom")
+  assert(viewer.scroll_text_w.height >= 200, label .. " left a tiny text area above the buttons")
+end
+
+assert_buttons_below_text(small, "compact sheet")
+assert_buttons_below_text(fullscreen, "near-fullscreen viewer")
+
+local top_sheet = make_viewer({ top = 690, bottom = 710 })
+assert(top_sheet.bottom_sheet_position == "top", "a low highlight should place the sheet above it")
+assert_buttons_below_text(top_sheet, "sheet above the highlight")
+
 local copy_labels = {}
 for _, row in ipairs(fullscreen.button_table.buttons or {}) do
   for _, button in ipairs(row) do
@@ -151,4 +171,4 @@ assert(clipboard == "Selected passage\n\nA long explanation of the selected pass
   "Copy must put the visible answer on the clipboard, got: " .. tostring(clipboard))
 assert(shown[#shown] and shown[#shown].text == "Copied to clipboard.")
 
-print("large selection viewer: readable sheet, edge placement, and Copy passed")
+print("large selection viewer: readable sheet, bottom action buttons, and Copy passed")

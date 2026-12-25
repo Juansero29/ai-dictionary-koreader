@@ -82,7 +82,7 @@ end
 -- Change this value to adjust how many body text lines the bottom sheet reserves.
 local DEFAULT_BOTTOM_SHEET_BODY_LINES = 12
 
--- Change this value to adjust the bottom panel's top button row height later.
+-- Change this value to adjust the bottom panel's action button row height later.
 -- 0.75 means 75% of the normal KOReader ButtonTable text/content height.
 local DEFAULT_BOTTOM_SHEET_BUTTON_HEIGHT_SCALE = 0.95
 local DEFAULT_BOTTOM_SHEET_EDGE_PADDING = Screen:scaleBySize(12)
@@ -825,40 +825,30 @@ function AIViewer:init()
 
   local frame_widgets = {}
   if self.bottom_sheet then
-    local button_row = CenterContainer:new {
+    table.insert(frame_widgets, CenterContainer:new {
+      dimen = Geom:new {
+        w = self.width,
+        h = textw_height,
+      },
+      content_widget,
+    })
+    table.insert(frame_widgets, button_separator)
+    table.insert(frame_widgets, CenterContainer:new {
       dimen = Geom:new {
         w = self.width,
         h = self.button_table:getSize().h,
       },
       self.button_table,
-    }
-    if self.bottom_sheet_position == "top" then
-      table.insert(frame_widgets, CenterContainer:new {
-        dimen = Geom:new {
-          w = self.width,
-          h = textw_height,
-        },
-        content_widget,
-      })
-      table.insert(frame_widgets, button_separator)
-      table.insert(frame_widgets, button_row)
-    else
-      table.insert(frame_widgets, button_row)
-      table.insert(frame_widgets, button_separator)
-    end
+    })
   else
     table.insert(frame_widgets, titlebar)
-  end
-  if not (self.bottom_sheet and self.bottom_sheet_position == "top") then
     table.insert(frame_widgets, CenterContainer:new {
       dimen = Geom:new {
         w = self.width,
-        h = self.bottom_sheet and textw_height or content_widget:getSize().h,
+        h = content_widget:getSize().h,
       },
       content_widget,
     })
-  end
-  if not self.bottom_sheet then
     table.insert(frame_widgets, CenterContainer:new {
       dimen = Geom:new {
         w = self.width,
